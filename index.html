@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DNS Website Checker</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Sora:wght@400;600;800&display=swap');
+:root { color-scheme:dark; --bg:#000; --panel:#170608; --ink:#fff; --soft:#d9b8bb; --gold:#ff3b47; --line:#5c1a20; }
+* { box-sizing:border-box; }
+body { margin:0; min-height:100vh; padding:56px 20px; font-family:Sora, system-ui, sans-serif; color:var(--ink);
+  background:radial-gradient(circle at 50% -10%, #5a0a10, var(--bg) 60%) fixed; }
+main { max-width:900px; margin:auto; text-align:center; }
+h1 { font-size:clamp(2.4rem, 8vw, 4.5rem); line-height:1.1; margin:0 0 12px; color:var(--gold); text-shadow:0 0 40px rgba(255,59,71,.35); }
+main > p { color:var(--soft); font-size:1.1rem; margin-bottom:32px; }
+form { display:flex; gap:10px; flex-wrap:wrap; max-width:640px; margin:auto; padding:10px; background:var(--panel); border:1px solid var(--gold); border-radius:16px; box-shadow:0 20px 60px rgba(0,0,0,.4); }
+input, button { font:inherit; padding:16px 20px; border:0; border-radius:10px; }
+input { flex:1; min-width:180px; background:var(--bg); color:var(--ink); }
+button { flex-grow:1; background:var(--gold); color:var(--bg); font-weight:800; cursor:pointer; }
+button:disabled { opacity:.6; }
+input:focus-visible, button:focus-visible { outline:3px solid var(--ink); }
+#results { display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:16px; margin-top:36px; text-align:left; }
+section { background:var(--panel); border:1px solid var(--line); border-top:4px solid var(--gold); border-radius:12px; padding:4px 20px; overflow-wrap:anywhere; }
+section:first-child { grid-column:1 / -1; text-align:center; font-size:1.3rem; }
+h2 { font-size:1rem; color:var(--gold); }
+#intro { max-width:900px; margin:auto; text-align:center; }
+#intro > p { color:var(--soft); font-size:1.15rem; }
+.records { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:16px; margin:36px 0; }
+.records div { background:linear-gradient(160deg, #3a0a0f, var(--panel)); border:1px solid var(--line); border-radius:16px; padding:24px 14px; }
+.records strong { display:block; font-size:2rem; color:var(--gold); margin-bottom:8px; }
+#start { flex-grow:0; padding:18px 44px; font-size:1.1rem; box-shadow:0 0 40px rgba(255,59,71,.45); }
+[hidden] { display:none !important; }
+@media (prefers-reduced-motion: no-preference) {
+  .records div { transition:box-shadow .3s; }
+  .records div:hover { animation:float 1.4s ease-in-out infinite; box-shadow:0 22px 34px rgba(255,59,71,.3); }
+  @keyframes float { 0%, 100% { transform:translateY(0); } 50% { transform:translateY(-12px); } }
+}
+</style>
+</head>
+<body>
+<div id="intro">
+  <h1>DNS Website Checker</h1>
+  <p>Find out where a domain points, who handles its email and whether its website is reachable.</p>
+  <div class="records">
+    <div><strong>A</strong>The website’s IP address</div>
+    <div><strong>MX</strong>The mail servers</div>
+    <div><strong>CNAME</strong>The alias it points to</div>
+    <div><strong>NS</strong>The name servers</div>
+  </div>
+  <button id="start" type="button">Start checking</button>
+</div>
+<main hidden>
+  <h1>DNS Website Checker</h1>
+  <p>Enter a domain to see its DNS records and whether its website can be reached.</p>
+  <form id="form">
+    <input id="domain" placeholder="google.com" aria-label="Domain" required>
+    <button>Check domain</button>
+  </form>
+  <div id="results" aria-live="polite"></div>
+</main>
+<script>
+const results = document.getElementById('results');
+
+function show(title, lines) {
+  const box = document.createElement('section');
+  const heading = document.createElement('h2');
+  heading.textContent = title;
+  box.appendChild(heading);
+  lines.forEach(text => {
+    const p = document.createElement('p');
+    p.textContent = text;
+    box.appendChild(p);
+  });
+  results.appendChild(box);
+}
+
+// Browsers cannot query DNS directly, so this uses Google's DNS over HTTPS service
+async function getRecords(domain, type) {
+  const res = await fetch(`https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=${type}`);
+  const data = await res.json();
+  const numbers = { A: 1, NS: 2, CNAME: 5, MX: 15 };
+  return (data.Answer || []).filter(r => r.type === numbers[type]).map(r => r.data);
+}
+
+async function checkWebsite(domain) {
+  try {
+    await fetch(`https://${domain}`, { mode: 'no-cors', signal: AbortSignal.timeout(5000) });
+    return 'Reachable over HTTPS';
+  } catch (err) {
+    return 'Could not be reached over HTTPS';
+  }
+}
+
+document.getElementById('form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const button = event.target.querySelector('button');
+  const domain = document.getElementById('domain').value.trim()
+    .replace(/^https?:\/\//, '').split('/')[0];
+  button.disabled = true;
+  results.textContent = 'Checking...';
+  try {
+    const types = ['A', 'MX', 'CNAME', 'NS'];
+    const records = await Promise.all(types.map(t => getRecords(domain, t)));
+    const status = await checkWebsite(domain);
+    results.textContent = '';
+    show('Website', [status]);
+    types.forEach((t, i) => show(`${t} records`, records[i].length ? records[i] : ['None found']));
+  } catch (err) {
+    results.textContent = 'Lookup failed. Check your internet connection and try again.';
+  }
+  button.disabled = false;
+});
+
+document.getElementById('start').addEventListener('click', () => {
+  document.getElementById('intro').hidden = true;
+  document.querySelector('main').hidden = false;
+  document.getElementById('domain').focus();
+});
+</script>
+</body>
+</html>
